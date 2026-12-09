@@ -116,7 +116,7 @@ UR 区间是 50 万 ~ 100 万，人气跌破 50 万就变成 SSR —— 卡还�
 ## 下载
 
 - **最新版脚本**：<https://github.com/GoodSenior/laplace-100bv-helper-plus/releases/latest>
-- **全套（脚本 + 手册 + 截图）**：见 Releases 里的 `100bv-全套-v1.0.1-stable.zip`
+- **全套（脚本 + 手册 + 截图）**：见 Releases 里的 `100bv-helper-v1.0.1-stable.zip`
 - **仓库内直接拿**：[`100bv-auto-helper-v1.0.1-stable.txt`](./100bv-auto-helper-v1.0.1-stable.txt)
 
 ## 来源与许可
