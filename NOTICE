@@ -1,0 +1,101 @@
+# 来源与许可声明（NOTICE）
+
+本文件按 **LGPLv3 的显眼程度**写：上游是谁、用了什么许可、本项目是什么许可、改了哪些地方，一次说清。
+
+---
+
+## 1. 上游项目（本项目的来源）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | `laplace-100bv-helper` |
+| 地址 | https://github.com/RickyWW21/laplace-100bv-helper |
+| 上游许可 | **MIT License** |
+| 上游版权声明（原样保留） | `Copyright (c) 2026` |
+| 上游基准版本 | `main @ 9b7913ae69157df671e8e6078ac849a003b60187`（2026-12-07，`fix(market): harden claim selector for 5-min basic and gold packs`） |
+| 上游该版本源码 | https://github.com/RickyWW21/laplace-100bv-helper/blob/9b7913ae69157df671e8e6078ac849a003b60187/100bv-auto-helper.js |
+
+> 上游原始代码部分仍受 **MIT License** 约束，MIT 全文见本文末尾「附录」。
+> 上游 LICENSE 原文里只有 `Copyright (c) 2026` 这一行（没有署名），此处按原样保留，未做任何改动。
+
+---
+
+## 2. 本项目
+
+| 项 | 内容 |
+|---|---|
+| 项目 | 100B VTubers 助手（`100bv-auto-helper`） |
+| 本项目许可 | **GNU Lesser General Public License v3.0（LGPLv3）** |
+| 许可全文 | `LICENSE`（LGPLv3 全文） |
+| 同时附上 | `COPYING`（GPLv3 全文 —— LGPLv3 正文引用 GPLv3 条款，按惯例一并提供） |
+| 本项目版权 | `Copyright (c) 2026 GoodSenior` |
+| 本项目仓库 | https://github.com/GoodSenior/laplace-100bv-helper-plus |
+
+### 许可关系说明
+
+- 上游采用 **MIT**；本项目是它的衍生作品，以 **LGPLv3** 发布。这属于 MIT 明确允许的**再许可（sublicense）**，前提是**保留上游版权声明与许可全文**——已在上表和附录中保留。
+- 本项目作者另外**自愿**按 LGPLv3 的严格程度对待上游部分（即：即使 MIT 只要求保留声明，本项目也主动按更严的标准公开来源与修改说明）。这是**自愿加码**，不是上游的要求，也不改变上游对原始代码的 MIT 授权。
+- 若只想使用**上游原始代码**，适用 MIT；若使用**本衍生项目**（含本项目修改与新增部分），适用 LGPLv3。
+
+---
+
+## 3. 相对上游的修改说明（LGPLv3 要求的 “state changes”）
+
+上游主脚本约 **29 KB**；本衍生版约 **196 KB**，绝大部分功能为重写或新增。按类别列出：
+
+**重做的部分**
+
+- 悬浮 UI 整体重写：三窗独立（控制面板 / 高罕提醒 / 高罕持有度）、窗口字号与拖拽条高度改为滑条、新增小字字号四组滑条、「全部最小化」、窗口点击置顶
+- 主面板改三列版式，底部统计块（领包 / 宝箱 / 开包 + GOLD / High Rarity）
+
+**新增的部分**
+
+- 高罕提醒：网页图鉴跳转、信息卡、本地日志（上限 5000 条、可导出 `.txt`）、双击删除
+- 持有度：缺失 / 已获取双名单、放大镜搜索与预览、SSR 与低档开关、详情卡（八档进度条、位置线、跳图鉴、最小化）
+- 自动化：常驻高罕检测（1.5s，独立于挂机）、开箱循环改造（先清空卡包区再开箱、快照对比黄金包）、市场黄金包统计
+- 统计与持久化：统计跨天清零、三个新计数器、偏好设置迁移（旧存档兼容）、窗口位置记忆
+- 公告类弹窗自动关闭（只点关闭类按钮，绝不点领取）
+
+**未搬用的部分**
+
+- 上游仓库里的 `vtuber_gift_codes.xlsx`（真实主播礼物码数据表）**没有**复制进本项目，需要的话请到上游仓库获取。
+
+**逐版本的详细变更**见 `CHANGELOG.md`；版本快照见 `versions/`。
+
+---
+
+## 4. 免责声明
+
+本项目为个人学习与自用目的的浏览器控制台脚本，与游戏官方及上游作者均无关联，未获其背书。
+
+- 使用前请自行确认是否符合你所处地区的法律与游戏服务条款；
+- 脚本仅通过模拟正常的页面点击来操作（偏好设置、日志、统计写入的是 `100bvHelper.*`，不直接改写游戏存档 `laplace:100bv:v1`；导入/导出存档需要你手动点击）；
+- 因使用本脚本造成的任何后果（包括但不限于账号风险、数据丢失），由使用者自行承担。
+
+---
+
+## 附录：上游 MIT 许可全文（原样保留）
+
+```
+MIT License
+
+Copyright (c) 2026
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
