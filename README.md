@@ -120,6 +120,14 @@ UR 区间是 50 万 ~ 100 万，人气跌破 50 万就变成 SSR —— 卡还�
 - **手册单独下**：[Word 版](./docs/使用手册.docx) ／ [PDF 版](./docs/使用手册.pdf)（也在 Releases 附件里）
 - **仓库内直接拿脚本**：[`100bv-auto-helper-v1.0.1-stable.txt`](./100bv-auto-helper-v1.0.1-stable.txt)
 
+## AI 参与说明
+
+> **本内容开发时依赖 AI 进行修改与创作。**
+
+- 代码、文档（本 README、使用手册、功能索引）与测试脚本，**绝大部分由 AI 编程助手（DeepSeek Harness）生成并迭代**
+- 需求提出、功能取舍、验收与发布决定由**项目作者**负责
+- AI 生成的部分经过 **156 条自动化测试 + 真存档/真站点回归**，但**不保证没有缺陷**，使用风险自负
+
 ## 来源与许可
 
 - 上游：[RickyWW21/laplace-100bv-helper](https://github.com/RickyWW21/laplace-100bv-helper)，**MIT License**，版权声明 `Copyright (c) 2026`
