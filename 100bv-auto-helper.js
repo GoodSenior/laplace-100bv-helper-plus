@@ -9,7 +9,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.0.1-stable';
+  const VERSION = '1.0.2-stable';
   const GLOBAL_KEY = '__100bvHelper';
   if (window[GLOBAL_KEY] && typeof window[GLOBAL_KEY].destroy === 'function') {
     window[GLOBAL_KEY].destroy();
@@ -1184,8 +1184,33 @@
           ? `开包完成（本次 ${total} 包，宝箱另出 ${fromChests} 包${chestGold ? `，其中 GOLD ${chestGold}` : ''}）`
           : `所有卡包已开完 (本次 ${total} 包)`
       );
+      // 一轮开包结束 → 自动刷一次持有度（只在挂机中，且两次至少间隔 30s）
+      maybeAutoRefreshOwnership();
     }
     return total;
+  }
+
+  // ---------- 一轮开完自动刷持有度（E 条） ----------
+  let lastOwnRefreshAt = 0;
+  let ownRefreshing = false;
+
+  function maybeAutoRefreshOwnership() {
+    if (ownRefreshing) return;
+    if (!(state.running && state.mode === 'auto')) return; // 只认挂机
+    if (Date.now() - lastOwnRefreshAt < 30000) return; // 节流：30s
+    ownRefreshing = true;
+    lastOwnRefreshAt = Date.now();
+    checkOwnership()
+      .then((data) => {
+        state.ownership = data;
+        closeAllMissDetails();
+        for (const m of ['missing', 'owned']) if (listPanels[m]) renderListPanel(m, true);
+        setStatusNotice('开包完成，已自动刷新持有度', 6000);
+      })
+      .catch((err) => setStatus(`自动刷新持有度失败: ${err?.message || err}`))
+      .finally(() => {
+        ownRefreshing = false;
+      });
   }
 
   async function runExclusive(mode, fn) {
@@ -1825,8 +1850,177 @@
     // fixed9：不再把窗宽切成 MINI_WIDTH=150 —— 收起后保持原宽，剩下的一条就是拖拽条本身
     if (!min && kind === 'notices') state.miniUnread = false;
     if (dot) dot.style.display = min && kind === 'notices' && state.miniUnread ? 'inline-block' : 'none';
+    applyMinVisual(kind, el, min);
     if (persist) saveWinPref(kind, { min: !!min });
     clampWin(el);
+  }
+
+  // ---------- 三档最小化：标题栏一条 / 小胶囊 / 图标 ----------
+  // 档位由面板上「最小化档」chips 与大按钮互换决定（pref.bigMin：all|title|capsule|icon）
+  const MIN_LABELS = { panel: '主面板', notices: '提醒窗', own: '持有窗' };
+  const BIG_MIN_TEXT = { title: '缩到标题栏', capsule: '缩到胶囊', icon: '缩到图标' };
+
+  function bigMinOf() {
+    const v = pref.bigMin;
+    return v === 'title' || v === 'capsule' || v === 'icon' ? v : 'all';
+  }
+
+  function minLevelOf() {
+    const v = bigMinOf();
+    return v === 'all' ? 'title' : v;
+  }
+
+  function applyMinVisual(kind, el, min) {
+    const lvl = min ? minLevelOf() : 'title';
+    const k = (n) => pxOf(kind, n);
+    const ratio = fontPxOf(kind) / 16;
+    const bar = el.querySelector('[data-el="dragbar"]');
+    const body = el.querySelector('[data-el="body"]');
+    let tab = el.querySelector('[data-el="mini-tab"]');
+    if (lvl === 'title') {
+      if (bar) bar.style.display = 'flex';
+      if (body) body.style.display = min ? 'none' : 'block';
+      if (tab) tab.style.display = 'none';
+      el.setAttribute('data-min-mode', 'title');
+      if (el.__fullW != null) {
+        el.style.width = el.__fullW;
+        el.style.height = el.__fullH;
+      }
+      if (el.__prePos) {
+        el.style.left = el.__prePos.left;
+        el.style.top = el.__prePos.top;
+        el.style.right = el.__prePos.right;
+        el.style.bottom = el.__prePos.bottom;
+        el.__prePos = null;
+      }
+      return;
+    }
+    if (el.__fullW == null) {
+      el.__fullW = el.style.width || '';
+      el.__fullH = el.style.height || '';
+    }
+    if (bar) bar.style.display = 'none';
+    if (body) body.style.display = 'none';
+    if (!tab) {
+      tab = document.createElement('button');
+      tab.setAttribute('data-el', 'mini-tab');
+      tab.style.cssText =
+        'display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:100%;' +
+        'border:none;border-radius:inherit;background:none;color:#cfd5e2;cursor:pointer;font-family:inherit;' +
+        'font-weight:700;position:relative;';
+      tab.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 14 14" fill="#c3c8d4"><rect x="1" y="2.6" width="12" height="1.7" rx="0.85"/><rect x="1" y="6.1" width="12" height="1.7" rx="0.85"/><rect x="1" y="9.6" width="12" height="1.7" rx="0.85"/></svg>' +
+        '<span data-el="mini-tab-text"></span>' +
+        '<span data-el="mini-tab-dot" style="display:none;position:absolute;top:-5px;right:-5px;width:9px;height:9px;border-radius:50%;background:#ef4444;"></span>';
+      tab.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        setMinimized(kind, el, false);
+        renderUI();
+      });
+      el.appendChild(tab);
+    }
+    tab.style.display = 'flex';
+    const w = lvl === 'capsule' ? Math.round(132 * ratio) : Math.round(40 * ratio);
+    const h = lvl === 'capsule' ? Math.round(78 * ratio) : Math.round(40 * ratio);
+    // 贴最近的边（a3）：记下原位，还原时放回去
+    if (!el.__prePos) {
+      el.__prePos = { left: el.style.left, top: el.style.top, right: el.style.right, bottom: el.style.bottom };
+      const r = el.getBoundingClientRect();
+      const snapLeft = r.left + r.width / 2 < window.innerWidth / 2;
+      el.style.right = 'auto';
+      el.style.bottom = 'auto';
+      el.style.left = Math.round(snapLeft ? 8 : window.innerWidth - w - 8) + 'px';
+      el.style.top = Math.round(Math.max(8, Math.min(r.top, window.innerHeight - h - 8))) + 'px';
+    }
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    el.setAttribute('data-min-mode', lvl);
+    const text = tab.querySelector('[data-el="mini-tab-text"]');
+    if (text) {
+      text.textContent = lvl === 'capsule' ? MIN_LABELS[kind] || '' : '';
+      text.style.fontSize = k(12) + 'px';
+    }
+    const tdot = tab.querySelector('[data-el="mini-tab-dot"]');
+    if (tdot) tdot.style.display = kind === 'notices' && state.miniUnread ? 'block' : 'none';
+  }
+
+  // chips：单击点亮等第二击（<1500ms 与左侧大按钮互换），超时作废
+  let minChipKey = '';
+  let minChipAt = 0;
+  let minChipTimer = null;
+
+  function clearChipLit() {
+    if (minChipTimer) {
+      clearTimeout(minChipTimer);
+      minChipTimer = null;
+    }
+    minChipKey = '';
+    minChipAt = 0;
+    const el = winEl('panel');
+    if (!el) return;
+    for (const c of Array.from(el.querySelectorAll('[data-level]'))) {
+      c.style.borderColor = 'rgba(255,255,255,0.16)';
+      c.style.background = 'rgba(255,255,255,0.06)';
+      c.style.color = '#cbd5e1';
+      c.style.opacity = '1';
+    }
+  }
+
+  function onLevelChip(chip) {
+    const key = chip.getAttribute('data-level');
+    const now = Date.now();
+    if (minChipKey === key && now - minChipAt < 1500) {
+      // 第二击：互换
+      clearChipLit();
+      pref.bigMin = key;
+      writePrefRaw(pref);
+      rebuildWindow('panel');
+      flashSwap(key);
+      for (const kind of WIN_KINDS) {
+        const el = winEl(kind);
+        if (el && isWinMinimized(kind)) applyMinVisual(kind, el, true);
+      }
+      return;
+    }
+    clearChipLit();
+    minChipKey = key;
+    minChipAt = now;
+    chip.style.borderColor = 'rgba(96,165,250,0.95)';
+    chip.style.background = 'rgba(59,130,246,0.35)';
+    chip.style.color = '#dbeafe';
+    // 1000ms 常亮 → 500ms 闪烁 → 熄灭作废
+    minChipTimer = setTimeout(() => {
+      let on = false;
+      let ticks = 0;
+      const blink = setInterval(() => {
+        on = !on;
+        chip.style.opacity = on ? '0.45' : '1';
+        if (++ticks >= 5) {
+          clearInterval(blink);
+          clearChipLit();
+        }
+      }, 100);
+    }, 1000);
+  }
+
+  function flashSwap(key) {
+    const el = winEl('panel');
+    if (!el) return;
+    const big = el.querySelector('button[data-act="big-min"]');
+    const chip = el.querySelector(`[data-level="${key}"]`);
+    for (const target of [big, chip]) {
+      if (!target) continue;
+      target.style.transition = 'transform .18s ease, box-shadow .18s ease';
+      target.style.transform = 'scale(.92)';
+      target.style.boxShadow = '0 0 0 2px rgba(96,165,250,.75)';
+      setTimeout(() => {
+        target.style.transform = 'scale(1)';
+      }, 120);
+      setTimeout(() => {
+        target.style.boxShadow = '';
+        target.style.transition = '';
+      }, 700);
+    }
   }
 
   function markNoticesUnread() {
@@ -1939,6 +2133,278 @@
   let tierMenuEl = null;
   let tierMenuOff = null;
 
+  // fixed10（用户反馈）：菜单展开后会把母窗口压住，看不清也点不到。
+  // 规则：先找“谁的窗口都不压”的空位（母窗口右侧 → 左侧 → 下方 → 上方，每个方向都试多个对齐点）；
+  // 退一步只保证不压母窗口；实在没地方才回到“贴着按钮展开”（仍夹进视口）。
+  function placeMenuOutsideWindow(menu, anchor, host, gap = 6) {
+    const M = 6;
+    const VW = window.innerWidth;
+    const VH = window.innerHeight;
+    const mr = menu.getBoundingClientRect();
+    const a = anchor.getBoundingClientRect();
+    const h = host && host.getBoundingClientRect ? host.getBoundingClientRect() : null;
+    const clampX = (l) => Math.max(M, Math.min(l, VW - mr.width - M));
+    const clampY = (t) => Math.max(M, Math.min(t, VH - mr.height - M));
+    // 2px 容差：贴边不算“压住”
+    const hit = (l, t, r) => !(l >= r.right - 2 || l + mr.width <= r.left + 2 || t >= r.bottom - 2 || t + mr.height <= r.top + 2);
+    const others = Array.from(document.querySelectorAll('.' + UI_CLASS + ', [data-list-panel]'))
+      .filter((el) => el !== menu && el !== host && el.isConnected && el.getBoundingClientRect().width > 0)
+      .map((el) => el.getBoundingClientRect());
+    const setPos = (l, t) => {
+      menu.style.left = Math.round(l) + 'px';
+      menu.style.top = Math.round(t) + 'px';
+    };
+    const cands = [];
+    const push = (l, t) => {
+      if (Number.isFinite(l) && Number.isFinite(t)) cands.push([clampX(l), clampY(t)]);
+    };
+    if (h) {
+      const yList = [a.top, h.top, h.bottom - mr.height, M, VH - mr.height - M];
+      for (const r of others) yList.push(r.bottom + gap, r.top - mr.height - gap);
+      const xList = [a.left, h.left, h.right - mr.width, M, VW - mr.width - M];
+      for (const r of others) xList.push(r.right + gap, r.left - mr.width - gap);
+      for (const y of yList) {
+        push(h.right + gap, y); // 母窗口右侧
+        push(h.left - mr.width - gap, y); // 母窗口左侧
+      }
+      for (const x of xList) {
+        push(x, h.bottom + gap); // 母窗口下方
+        push(x, h.top - mr.height - gap); // 母窗口上方
+      }
+    }
+    let best = null;
+    let bestScore = Infinity;
+    let bestOv = Infinity;
+    const area = (l, t, r) => Math.max(0, Math.min(l + mr.width, r.right) - Math.max(l, r.left)) * Math.max(0, Math.min(t + mr.height, r.bottom) - Math.max(t, r.top));
+    for (const [l, t] of cands) {
+      if (h && hit(l, t, h)) continue; // 压母窗口：直接淘汰
+      let n = 0;
+      let ov = 0;
+      for (const r of others) {
+        if (!hit(l, t, r)) continue;
+        n++;
+        ov += area(l, t, r);
+      }
+      // 先比“压了几个窗口”，再比“压住的面积”，最后才比候选顺序
+      if (n < bestScore || (n === bestScore && best && ov < bestOv)) {
+        bestScore = n;
+        bestOv = ov;
+        best = [l, t];
+      }
+      if (n === 0) break; // 谁都不压 = 最优，收工
+    }
+    if (best) {
+      setPos(best[0], best[1]);
+    } else {
+      // 退路：原来的“贴按钮 + 夹视口”
+      let t = a.bottom + 4;
+      if (t + mr.height > VH - M) t = a.top - mr.height - 4;
+      setPos(clampX(a.left), clampY(t));
+    }
+    // 菜单必须压在窗口上面：点别的窗口会把它抬高 z-index
+    let maxZ = 0;
+    for (const el of document.querySelectorAll('.' + UI_CLASS)) {
+      if (el === menu) continue;
+      const z = parseInt(el.style.zIndex, 10);
+      if (Number.isFinite(z)) maxZ = Math.max(maxZ, z);
+    }
+    if (maxZ) menu.style.zIndex = String(maxZ + 1);
+  }
+
+  // ---------- 侧开小面板：存档管理 / 单项功能 ----------
+  let sidePanelEl = null;
+  let sidePanelOff = null;
+  let sidePanelKey = '';
+
+  function sidePanelEsc(e) {
+    if (e.key === 'Escape') closeSidePanel();
+  }
+
+  function closeSidePanel() {
+    if (sidePanelOff) {
+      document.removeEventListener('mousedown', sidePanelOff, true);
+      document.removeEventListener('keydown', sidePanelEsc, true);
+      sidePanelOff = null;
+    }
+    if (sidePanelEl) {
+      sidePanelEl.remove();
+      sidePanelEl = null;
+    }
+    sidePanelKey = '';
+  }
+
+  function openSidePanel(kind, anchor) {
+    closeSidePanel();
+    const k = (n) => pxOf('panel', n);
+    const el = document.createElement('div');
+    el.className = UI_CLASS;
+    el.setAttribute('data-side-panel', kind);
+    Object.assign(el.style, {
+      position: 'fixed',
+      minWidth: k(196) + 'px',
+      padding: k(8) + 'px',
+      borderRadius: k(10) + 'px',
+      background: 'rgb(32,35,43)',
+      border: '1px solid rgba(255,255,255,0.16)',
+      boxShadow: '0 12px 30px rgba(0,0,0,0.55)',
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: k(12) + 'px',
+      color: '#f3f4f6',
+    });
+    const itemCss =
+      `flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:${k(7)}px 0;border-radius:${k(7)}px;` +
+      `cursor:pointer;font-family:inherit;font-size:${k(12)}px;font-weight:600;white-space:nowrap;` +
+      `border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#e5e7eb;`;
+    const head = (text) => `<div style="font-size:${k(10)}px;color:#9ca3af;padding:0 0 ${k(6)}px;">${text}</div>`;
+    if (kind === 'archive') {
+      el.innerHTML =
+        head('存档管理') +
+        `<button data-side-act="save-import" style="${itemCss}width:100%;">导入存档</button>` +
+        `<button data-side-act="save-export" style="${itemCss}width:100%;margin-top:${k(6)}px;">导出存档</button>` +
+        `<div style="margin-top:${k(7)}px;font-size:${k(9)}px;color:#6b7280;line-height:1.5;">导入会覆盖当前进度</div>`;
+    } else {
+      const row = (label, act, text) =>
+        `<div style="display:flex;align-items:center;gap:${k(6)}px;margin-top:${k(6)}px;">
+          <span style="flex:none;width:${k(26)}px;font-size:${k(10)}px;color:#9ca3af;">${label}</span>
+          <button data-side-act="${act}" style="${itemCss}">${text}</button>
+        </div>`;
+      el.innerHTML =
+        head('单项功能') +
+        row('开包', 'packs', '卡包全开') +
+        row('领取', 'market', '市场领取') +
+        row('宝箱', 'chests', '宝箱全开');
+    }
+    document.body.appendChild(el);
+    sidePanelEl = el;
+    sidePanelKey = kind;
+    placeMenuOutsideWindow(el, anchor, winEl('panel'));
+
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-side-act]');
+      if (!b) return;
+      const act = b.getAttribute('data-side-act');
+      closeSidePanel();
+      if (act === 'packs') api.openAllPacks();
+      else if (act === 'chests') api.openChests();
+      else if (act === 'market') api.claimMarket();
+      else if (act === 'save-import') importSave();
+      else if (act === 'save-export') {
+        exportSave();
+        setStatus('存档已导出');
+      }
+    });
+    sidePanelOff = (ev) => {
+      if (el.contains(ev.target)) return;
+      if (anchor && anchor.contains(ev.target)) return;
+      closeSidePanel();
+    };
+    setTimeout(() => document.addEventListener('mousedown', sidePanelOff, true), 0);
+    document.addEventListener('keydown', sidePanelEsc, true);
+  }
+
+  // ---------- 网络延迟（B2：统计信息上面一行） ----------
+  const NET_TIMEOUT_MS = 2000;
+  const NET_TIERS = [
+    { max: 150, color: '#4ade80', label: '流畅' },
+    { max: 350, color: '#fbbf24', label: '正常' },
+    { max: 800, color: '#fb923c', label: '偏慢' },
+    { max: Infinity, color: '#ef4444', label: '很差' },
+  ];
+  let netBusy = false;
+
+  function netTierOf(ms) {
+    return NET_TIERS.find((t) => ms <= t.max) || NET_TIERS[NET_TIERS.length - 1];
+  }
+
+  function netPingOnce() {
+    return new Promise((resolve, reject) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => {
+        ctrl.abort();
+        reject(new Error('timeout'));
+      }, NET_TIMEOUT_MS);
+      const t0 = performance.now();
+      fetch(location.origin + '/favicon.ico?_net=' + Date.now() + Math.random().toString(36).slice(2), {
+        cache: 'no-store',
+        signal: ctrl.signal,
+      })
+        .then(() => {
+          clearTimeout(timer);
+          resolve(performance.now() - t0);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+    });
+  }
+
+  async function measureLatency() {
+    if (netBusy) return;
+    netBusy = true;
+    state.net = { state: 'busy' };
+    renderNet();
+    if (navigator.onLine === false) {
+      state.net = { state: 'offline' };
+      netBusy = false;
+      renderNet();
+      return;
+    }
+    const samples = [];
+    try {
+      for (let i = 0; i < 3; i++) {
+        samples.push(await netPingOnce());
+        if (i < 2) await new Promise((r) => setTimeout(r, 120));
+      }
+      samples.sort((a, b) => a - b);
+      const ms = Math.round(samples[1]);
+      state.net = { state: 'ok', ms, samples: samples.map((x) => Math.round(x)), at: Date.now() };
+    } catch (e) {
+      state.net = { state: 'timeout', at: Date.now() };
+    }
+    netBusy = false;
+    renderNet();
+  }
+
+  function renderNet() {
+    const el = winEl('panel');
+    if (!el) return;
+    const msEl = el.querySelector('[data-el="net-ms"]');
+    const tagEl = el.querySelector('[data-el="net-tag"]');
+    const btn = el.querySelector('[data-act="net-test"]');
+    if (!msEl || !tagEl) return;
+    const net = state.net || { state: 'idle' };
+    if (btn) {
+      btn.textContent = net.state === 'busy' ? '测量中…' : '测一次';
+      btn.disabled = net.state === 'busy';
+      btn.style.opacity = net.state === 'busy' ? '.6' : '1';
+    }
+    if (net.state === 'ok') {
+      const tier = netTierOf(net.ms);
+      msEl.textContent = net.ms + ' ms';
+      msEl.style.color = tier.color;
+      const s = (net.samples || []).join(' / ');
+      tagEl.textContent = `（${tier.label}${s ? ' · ' + s : ''}）`;
+      tagEl.style.color = '#6b7280';
+    } else if (net.state === 'busy') {
+      msEl.textContent = '…';
+      msEl.style.color = '#60a5fa';
+      tagEl.textContent = '测量中';
+    } else if (net.state === 'timeout') {
+      msEl.textContent = '超时';
+      msEl.style.color = '#f87171';
+      tagEl.textContent = '连不上或太慢';
+    } else if (net.state === 'offline') {
+      msEl.textContent = '离线';
+      msEl.style.color = '#9ca3af';
+      tagEl.textContent = '网络已断开';
+    } else {
+      msEl.textContent = '未测';
+      msEl.style.color = '#6b7280';
+      tagEl.textContent = '点右边测一次';
+    }
+  }
+
   function closeTierMenu() {
     if (tierMenuOff) {
       document.removeEventListener('mousedown', tierMenuOff, true);
@@ -2029,14 +2495,7 @@
       `<div style="font-size:${k(10)}px;color:#9ca3af;padding:0 0 ${k(4)}px;">窗口字号</div>` + fontRow + numRow + barRow + smallRows + logRow;
 
     document.body.appendChild(menu);
-    const r = anchor.getBoundingClientRect();
-    const mr = menu.getBoundingClientRect();
-    let left = r.left;
-    let top = r.bottom + 4;
-    if (left + mr.width > window.innerWidth - 6) left = window.innerWidth - mr.width - 6;
-    if (top + mr.height > window.innerHeight - 6) top = r.top - mr.height - 4;
-    menu.style.left = Math.max(6, left) + 'px';
-    menu.style.top = Math.max(6, top) + 'px';
+    placeMenuOutsideWindow(menu, anchor, winEl(kind));
 
     const rangeEl = (key) => menu.querySelector(`input[data-menu-range="${key}"]`);
 
@@ -2460,6 +2919,17 @@
         <div data-stat="${numKey}" style="font-size:${u(22)}px;font-weight:700;color:#f0f2f8;line-height:1.2;">0</div>
         <div data-stat-sub="${subKey}" data-suffix="${suffix}" data-small="goldSub" style="font-size:${st('goldSub')}px;color:#969baa;white-space:nowrap;">0${suffix}</div>
       </div>`;
+    const chipCss =
+      `flex:1;min-width:0;height:${u(26)}px;padding:0 ${u(4)}px;border-radius:${u(6)}px;cursor:pointer;font-family:inherit;` +
+      `border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.06);color:#cbd5e1;` +
+      `font-size:${u(11)}px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;`;
+    const chip = (key, label) => `<button data-level="${key}" style="${chipCss}">${label}</button>`;
+    const CHIP_LABELS = { all: '全部', title: '条', capsule: '胶囊', icon: '图标' };
+    const chipList = () =>
+      ['all', 'title', 'capsule', 'icon']
+        .filter((key) => key !== bigMinOf())
+        .map((key) => chip(key, CHIP_LABELS[key]))
+        .join('');
     return `<div data-el="body" style="padding:${k(12)}px;">
       <div data-el="notice" style="display:none;margin-bottom:${k(8)}px;padding:${k(6)}px ${k(8)}px;border-radius:${k(8)}px;background:rgba(59,130,246,0.20);border:1px solid rgba(96,165,250,0.55);color:#dbeafe;word-break:break-word;"></div>
       <div data-el="status" style="margin-bottom:${k(8)}px;padding:${k(6)}px ${k(8)}px;border-radius:${k(8)}px;background:rgba(255,255,255,0.07);color:#e5e7eb;word-break:break-word;">就绪</div>
@@ -2469,17 +2939,26 @@
           <span data-el="auto-sub" data-small="bigSub" style="display:block;max-width:100%;font-size:${st('bigSub')}px;color:rgba(219,234,254,0.92);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">未运行 · 点击开始</span>
         </button>
         <button data-act="minimize-all" style="grid-column:1;grid-row:3 / span 2;${bigCss}border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.06);">
-          <span data-el="minall-title" style="display:block;font-size:${u(16)}px;font-weight:700;color:#93c5fd;white-space:nowrap;">全部最小化</span>
-          <span data-el="minall-sub" data-small="bigSub" style="display:block;max-width:100%;font-size:${st('bigSub')}px;color:#969baa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">再点一次全部还原</span>
+          <span data-el="minall-title" style="display:block;font-size:${u(16)}px;font-weight:700;color:#93c5fd;white-space:nowrap;">${bigMinOf() === 'all' ? '全部最小化' : BIG_MIN_TEXT[bigMinOf()]}</span>
+          <span data-el="minall-sub" data-small="bigSub" style="display:block;max-width:100%;font-size:${st('bigSub')}px;color:#969baa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${bigMinOf() === 'all' ? '再点一次全部还原' : '双击档位可换回'}</span>
         </button>
-        ${small('packs', '卡包全开', 'grid-column:2;grid-row:1;')}
-        ${small('market', '市场领取', 'grid-column:2;grid-row:2;')}
-        ${small('save-import', '存档导入', 'grid-column:2;grid-row:3;')}
-        ${small('gift', '礼物码', 'grid-column:2;grid-row:4;')}
-        ${small('chests', '宝箱全开', 'grid-column:3;grid-row:1;')}
+        ${small('single', '单项功能', 'grid-column:2;grid-row:1;')}
+        ${small('gift', '礼物码生成', 'grid-column:3;grid-row:1;')}
+        ${small('archive', '存档管理', 'grid-column:2;grid-row:2;')}
         ${small('stop', 'STOP', 'grid-column:3;grid-row:2;border:1px solid #ef4444;background:rgba(239,68,68,0.16);color:#fca5a5;')}
-        ${small('save-export', '存档导出', 'grid-column:3;grid-row:3;')}
-        ${small('pop-size', '人气字号', 'grid-column:3;grid-row:4;')}
+        ${small('pop-size', '人气字号', 'grid-column:2 / span 2;grid-row:3;')}
+        <div data-el="minlevel-row" style="grid-column:2 / span 2;grid-row:4;display:flex;align-items:center;gap:${u(6)}px;min-width:0;">
+          <span data-small="statLabel" style="flex:none;font-size:${st('statLabel')}px;color:#969baa;white-space:nowrap;">最小化档</span>
+          ${chipList()}
+        </div>
+      </div>
+      <div data-el="net" style="margin-top:${u(12)}px;border-top:1px solid rgba(255,255,255,0.16);padding-top:${u(9)}px;display:flex;align-items:center;gap:${u(8)}px;">
+        <span data-small="statLabel" style="flex:none;font-size:${st('statLabel')}px;font-weight:600;color:#c8ccd6;white-space:nowrap;">网络延迟</span>
+        <span data-el="net-val" style="flex:1;min-width:0;display:flex;align-items:baseline;gap:${u(4)}px;white-space:nowrap;overflow:hidden;">
+          <span data-el="net-ms" style="font-size:${u(15)}px;font-weight:700;color:#6b7280;">未测</span>
+          <span data-el="net-tag" data-small="goldSub" style="font-size:${st('goldSub')}px;color:#6b7280;">点右边测一次</span>
+        </span>
+        <button data-act="net-test" style="flex:none;padding:${u(4)}px ${u(9)}px;border-radius:${u(7)}px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.08);color:#e6e8ef;font-family:inherit;font-size:${u(11)}px;font-weight:600;cursor:pointer;white-space:nowrap;">测一次</button>
       </div>
       <div style="margin-top:${u(14)}px;border-top:1px solid rgba(255,255,255,0.16);padding-top:${u(10)}px;display:flex;align-items:center;gap:${u(8)}px;">
         <div data-small="statTitle" style="flex:none;width:${u(66)}px;font-size:${st('statTitle')}px;font-weight:600;color:#c8ccd6;white-space:nowrap;">统计信息</div>
@@ -2601,6 +3080,11 @@
   }
 
   function onWindowClick(kind, el, e) {
+    const chipEl = e.target.closest('[data-level]');
+    if (chipEl) {
+      onLevelChip(chipEl);
+      return;
+    }
     const actBtn = e.target.closest('button[data-act]');
     if (actBtn) {
       const act = actBtn.getAttribute('data-act');
@@ -2677,6 +3161,14 @@
       setAllMinimized(!state.allMin);
     } else if (act === 'packs') {
       api.openAllPacks();
+    } else if (act === 'single') {
+      if (sidePanelKey === 'single') closeSidePanel();
+      else openSidePanel('single', actBtn);
+    } else if (act === 'archive') {
+      if (sidePanelKey === 'archive') closeSidePanel();
+      else openSidePanel('archive', actBtn);
+    } else if (act === 'net-test') {
+      measureLatency();
     } else if (act === 'chests') {
       api.openChests();
     } else if (act === 'market') {
@@ -3235,8 +3727,8 @@
         <span style="color:#9ca3af;margin-left:auto;">${pctAll}%</span>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:${k(4)}px;margin-top:${k(6)}px;">
-        ${sbtn('own-missing', '缺失', !!listPanels.missing)}
-        ${sbtn('own-owned', '已获取', !!listPanels.owned)}
+        ${sbtn('own-missing', '缺失卡牌详情', !!listPanels.missing)}
+        ${sbtn('own-owned', '已获取卡牌详情', !!listPanels.owned)}
       </div>`;
 
     for (const m of ['missing','owned']) if (listPanels[m]) renderListPanel(m);
@@ -3799,13 +4291,7 @@
     document.body.appendChild(box);
     rec.menuEl = box;
 
-    const r = anchor.getBoundingClientRect();
-    let left = r.left;
-    let top = r.bottom + 4;
-    if (left + box.offsetWidth > window.innerWidth - 6) left = window.innerWidth - box.offsetWidth - 6;
-    if (top + box.offsetHeight > window.innerHeight - 6) top = Math.max(6, r.top - box.offsetHeight - 4);
-    box.style.left = Math.max(6, Math.round(left)) + 'px';
-    box.style.top = Math.max(6, Math.round(top)) + 'px';
+    placeMenuOutsideWindow(box, anchor, rec.el);
 
     box.addEventListener('click', (e) => {
       const mb = e.target.closest('button[data-match]');
@@ -4382,13 +4868,7 @@
     document.body.appendChild(box);
     noticeJumpEl = box;
 
-    const r = anchor.getBoundingClientRect();
-    let left = r.right - box.offsetWidth;
-    let top = r.bottom + 4;
-    if (top + box.offsetHeight > window.innerHeight - 6) top = Math.max(6, r.top - box.offsetHeight - 4);
-    left = Math.max(6, Math.min(left, window.innerWidth - box.offsetWidth - 6));
-    box.style.left = Math.round(left) + 'px';
-    box.style.top = Math.round(Math.max(6, top)) + 'px';
+    placeMenuOutsideWindow(box, anchor, host);
 
     box.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-jump]');
@@ -4607,7 +5087,20 @@
       autoBtn.style.background = running ? '#f59e0b' : '#2563eb';
       autoBtn.style.borderColor = running ? '#fbbf24' : 'rgba(96,165,250,0.85)';
     }
-    if (minAllTitle) minAllTitle.textContent = state.allMin ? '全部还原' : '全部最小化';
+    if (minAllTitle) minAllTitle.textContent = bigMinOf() === 'all' ? (state.allMin ? '全部还原' : '全部最小化') : state.allMin ? '全部还原' : BIG_MIN_TEXT[bigMinOf()];
+    const minAllSub = el.querySelector('[data-el="minall-sub"]');
+    if (minAllSub) minAllSub.textContent = bigMinOf() === 'all' ? '再点一次全部还原' : '双击档位可换回';
+    renderNet();
+    // 小屏 + 大字号：面板封顶，超出部分在面板里滚动（标题栏永远可见）
+    const barEl = el.querySelector('[data-el="dragbar"]');
+    const bodyEl = el.querySelector('[data-el="body"]');
+    if (bodyEl) {
+      const barH = barEl ? barEl.getBoundingClientRect().height : 0;
+      const maxH = Math.max(220, window.innerHeight - barH - 44);
+      bodyEl.style.maxHeight = Math.round(maxH) + 'px';
+      bodyEl.style.overflowY = 'auto';
+    }
+    clampWin(el);
     applySmallText(el);
     fitPanelLabels(el);
   }
